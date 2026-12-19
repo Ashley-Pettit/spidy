@@ -1,0 +1,50 @@
+name: Spidy automatic runs
+
+on:
+  schedule:
+    # Every day at 2:17am Brisbane time. Each job's own setting (daily, weekly or every N days) decides if it runs.
+    - cron: "17 16 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job id to run now (leave blank to run every job that's due)"
+        required: false
+        default: ""
+      all:
+        description: "Run every job now, whatever its schedule"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spidy-runs
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Crawl due jobs
+        env:
+          RUN_ALL: ${{ inputs.all }}
+          RUN_JOB: ${{ inputs.job }}
+        run: |
+          if [ "$RUN_ALL" = "true" ]; then python crawler/spidy_crawl.py --all
+          elif [ -n "$RUN_JOB" ]; then python crawler/spidy_crawl.py --job "$RUN_JOB"
+          else python crawler/spidy_crawl.py; fi
+      - name: Save results
+        run: |
+          git config user.name "Spidy bot"
+          git config user.email "spidy-bot@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "Spidy run $(TZ=Australia/Brisbane date '+%Y-%m-%d %H:%M')"
+          git pull --rebase -q
+          git push

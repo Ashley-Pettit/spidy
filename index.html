@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spidy</title>
-<meta name="claude:search" content="Spidy is a polite website scraper. Enter a website address and it crawls the site one page at a time with random waits, follows robots.txt and the sitemap, and saves each page's text. Animated redback spiders dangle from the header and walk along the progress bar. Results can be read, searched and downloaded as Markdown, JSON or CSV.">
+<meta name="claude:search" content="Spidy is a polite website scraper with scheduled daily, weekly or custom runs that report new, changed and removed pages. Enter a website address and it crawls the site one page at a time with random waits, follows robots.txt and the sitemap, and saves each page's text. Animated redback spiders dangle from the header and walk along the progress bar. Results can be read, searched and downloaded as Markdown, JSON or CSV.">
 <meta name="description" content="Spidy crawls a website politely, one page at a time, and keeps the text for you.">
 <meta property="og:title" content="Spidy, the polite website scraper">
 <meta property="og:description" content="Point it at a website. It crawls politely, one page at a time, and keeps the text for you.">
@@ -93,7 +93,7 @@ header{background:var(--lilac);border-bottom:2px solid var(--line);position:rela
       <svg class="walker"><use href="#spider"/></svg>
     </div>
   </div>
-  <div class="ver" id="ver">v3</div>
+  <div class="ver" id="ver">v4</div>
 </header>
 
 <style>
@@ -215,11 +215,78 @@ details.adv summary{cursor:pointer;font-weight:800;min-height:28px}
     <p class="note" id="msg" role="status"></p>
   </div>
 </section>
+
+<style>
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px}
+.job{border:2px solid var(--line);border-radius:12px;padding:12px 14px;text-align:left;background:#fff;font-weight:600;min-height:44px;display:block;width:100%}
+.job.sel{border-color:var(--black)}
+.job b{display:block;font-size:18px}
+.job small{display:block;color:var(--soft);font-weight:400}
+.pill{display:inline-block;border-radius:20px;padding:1px 10px;font-size:13px;font-weight:800;margin:6px 6px 0 0;background:var(--lilac)}
+.pill.new{background:#e6f4ea;color:#1e5e37}.pill.chg{background:#fff3d6;color:#7a5200}.pill.gone{background:#fde7e9;color:#9b1c2c}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tabs button.sel{background:var(--black);color:#fff}
+.builder{border:2px solid var(--line);border-radius:12px;padding:14px;margin-top:18px}
+.builder textarea{width:100%;min-height:140px;font:13px/1.4 ui-monospace,Consolas,monospace;border:2px solid var(--line);border-radius:10px;padding:8px}
+a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;border:2px solid var(--black);color:var(--ink);font-weight:800;text-decoration:none}
+</style>
+<section id="auto">
+  <div class="wrap">
+    <h2 style="font-size:28px">Automatic runs</h2>
+    <p class="note">These run on GitHub every night at about 2:15am, Brisbane time. Each one re-crawls its site at the same polite pace and saves what's new, changed or gone.</p>
+    <p class="warn" id="autoOff" hidden>Automatic runs show on the GitHub copy of Spidy: <a id="autoLink" href="https://ashley-pettit.github.io/spidy/#auto">https://ashley-pettit.github.io/spidy/#auto</a></p>
+    <div class="jobs" id="jobs"></div>
+    <div id="jobView" hidden>
+      <div class="tabs" id="jobTabs">
+        <button data-k="new" class="sel">New</button><button data-k="changed">Changed</button><button data-k="gone">Gone</button><button data-k="all">All pages</button>
+      </div>
+      <div class="btns">
+        <a class="btn" id="jobMd" href="#" download>Download latest Markdown</a>
+        <button id="jobCsv">Download changes CSV</button>
+      </div>
+      <div class="res">
+        <div class="list" id="jobList"></div>
+        <div class="reader" id="jobReader"><p class="note">Pick a page to read its text.</p></div>
+      </div>
+    </div>
+
+    <div class="builder">
+      <h3 style="font-size:22px">Schedule a site</h3>
+      <div class="grid">
+        <div><label for="sName">Name</label><input id="sName" type="text" placeholder="Logan residents pages"></div>
+        <div><label for="sUrl">Website address</label><input id="sUrl" type="url" placeholder="https://www.example.com.au"></div>
+        <div><label for="sMax">Max pages</label><input id="sMax" type="number" min="1" max="2000" value="50"></div>
+        <div><label for="sPath">Only under this path</label><input id="sPath" type="text" placeholder="/residents/"></div>
+        <div><label for="sFreq">How often</label><select id="sFreq"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="custom">Custom: every few days</option></select></div>
+        <div id="sDayBox" hidden><label for="sDay">Day</label><select id="sDay"><option value="mon">Monday</option><option value="tue">Tuesday</option><option value="wed">Wednesday</option><option value="thu">Thursday</option><option value="fri">Friday</option><option value="sat">Saturday</option><option value="sun">Sunday</option></select></div>
+        <div id="sEveryBox" hidden><label for="sEvery">Every how many days</label><input id="sEvery" type="number" min="2" max="60" value="3"></div>
+      </div>
+      <div class="grid">
+        <label class="chk"><input id="sRobots" type="checkbox" checked> Follow robots.txt</label>
+        <label class="chk"><input id="sSitemap" type="checkbox" checked> Use the sitemap</label>
+      </div>
+      <div class="btns"><button class="go" id="sMake">Make schedule</button></div>
+      <div id="sOut" hidden>
+        <ol class="note" style="font-size:15px;color:var(--ink)">
+          <li>Press <b>Copy</b> below.</li>
+          <li>Open the schedules file on GitHub, select everything in it and paste over it.</li>
+          <li>Press <b>Commit changes</b>. It runs from tonight, or press <b>Run now</b> to start it straight away.</li>
+        </ol>
+        <textarea id="sJson" readonly aria-label="New schedules file"></textarea>
+        <div class="btns">
+          <button id="sCopy">Copy</button>
+          <a class="btn" href="https://github.com/Ashley-Pettit/spidy/edit/main/schedules.json" target="_blank" rel="noopener">Open schedules file</a>
+          <a class="btn" href="https://github.com/Ashley-Pettit/spidy/actions/workflows/spidy-runs.yml" target="_blank" rel="noopener">Run now</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
 </main>
 
 <script>
 {
-const VERSION = "v3";
+const VERSION = "v4";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BLOCK_WAIT = 30 * 60 * 1000, MAX_BLOCKS = 4, STEP_LIMIT = 90 * 1000, MAX_TEXT = 150000;
@@ -596,6 +663,90 @@ $("resume").onclick = async () => {
   pages = await loadPages(crawl.id); renderList(); run();
 };
 
+
+/* ---------- automatic runs ---------- */
+let sched = {jobs: []}, jobIndex = [], jobSel = null, jobPages = [], jobChanges = null, jobTab = "new", jobUrl = null;
+const freqText = j => j.frequency === "weekly" ? "Weekly, " + ({mon:"Mon",tue:"Tue",wed:"Wed",thu:"Thu",fri:"Fri",sat:"Sat",sun:"Sun"}[j.day] || "Mon")
+  : j.frequency === "custom" ? "Every " + (j.every_days || 3) + " days" : "Daily";
+const when = t => t ? new Date(t).toLocaleString("en-AU", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) : "not yet";
+async function getJson(path) { const r = await fetch(path + "?t=" + Date.now()); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
+async function loadAuto() {
+  if (!standalone) { $("autoOff").hidden = false; return; }
+  try { sched = await getJson("schedules.json"); } catch { sched = {jobs: []}; }
+  try { jobIndex = (await getJson("data/index.json")).jobs || []; } catch { jobIndex = []; }
+  const ids = new Set(jobIndex.map(j => j.id));
+  for (const j of sched.jobs || []) { const id = j.id || ""; if (!ids.has(id)) jobIndex.push({...j, status: "waiting for first run", counts: {new: 0, changed: 0, gone: 0}}); }
+  renderJobs();
+}
+function renderJobs() {
+  $("jobs").innerHTML = jobIndex.length ? jobIndex.map(j => `<button class="job${j.id === jobSel ? " sel" : ""}" data-id="${esc(j.id)}"><b>${esc(j.name || j.url)}</b><small>${esc(j.url)}</small><small>${esc(freqText(j))} · last run ${esc(when(j.last_run))} · ${esc(j.status)}</small>${j.message ? `<small>${esc(j.message)}</small>` : ""}<span class="pill new">${esc(j.counts.new)} new</span><span class="pill chg">${esc(j.counts.changed)} changed</span><span class="pill gone">${esc(j.counts.gone)} gone</span></button>`).join("")
+    : '<p class="note">No automatic runs yet. Set one up below.</p>';
+}
+$("jobs").addEventListener("click", async e => {
+  const b = e.target.closest(".job"); if (!b) return;
+  jobSel = b.dataset.id; jobUrl = null; renderJobs();
+  $("jobView").hidden = false; $("jobList").innerHTML = '<p class="note" style="padding:12px">Loading...</p>';
+  try { [jobPages, jobChanges] = await Promise.all([getJson("data/" + jobSel + "/pages.json"), getJson("data/" + jobSel + "/changes.json")]); }
+  catch { jobPages = []; jobChanges = null; }
+  $("jobMd").href = "data/" + encodeURIComponent(jobSel) + "/latest.md"; $("jobMd").setAttribute("download", "spidy-" + jobSel + ".md");
+  if (jobChanges && jobChanges.first_run) jobTab = "all";
+  renderJobTabs(); renderJobList(); renderJobReader();
+});
+function renderJobTabs() { for (const t of $("jobTabs").children) t.classList.toggle("sel", t.dataset.k === jobTab); }
+$("jobTabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; jobTab = b.dataset.k; renderJobTabs(); renderJobList(); });
+function jobRows() {
+  const by = new Map(jobPages.map(p => [p.url, p]));
+  if (jobTab === "all") return jobPages.filter(p => !p.gone);
+  return ((jobChanges && jobChanges[jobTab]) || []).map(u => by.get(u) || {url: u, title: u, words: 0, text: ""});
+}
+function renderJobList() {
+  const rows = jobRows();
+  const what = {new: "new pages", changed: "changed pages", gone: "pages gone", all: "pages"}[jobTab];
+  const head = jobChanges ? `<p class="note" style="padding:8px 14px;margin:0">Last run ${esc(when(jobChanges.run_at))}: ${rows.length} ${esc(what)}</p>` : "";
+  $("jobList").innerHTML = head + (rows.length ? rows.map(p => `<button class="item${p.url === jobUrl ? " sel" : ""}" data-u="${esc(p.url)}">${esc(p.title)}<small>${esc(p.url)}${p.words ? " · " + p.words + " words" : ""}</small></button>`).join("")
+    : `<p class="note" style="padding:12px">No ${esc(what)} on the last run.</p>`);
+}
+function renderJobReader() {
+  const p = jobPages.find(x => x.url === jobUrl), r = $("jobReader");
+  if (!p) { r.innerHTML = '<p class="note">Pick a page to read its text.</p>'; return; }
+  r.innerHTML = "";
+  const h = document.createElement("h3"); h.style.fontSize = "22px"; h.textContent = p.title; r.append(h);
+  const a = document.createElement("a"); a.textContent = p.url; if (/^https:\/\//.test(p.url)) a.href = p.url; a.target = "_blank"; a.rel = "noopener"; r.append(a);
+  const m = document.createElement("p"); m.className = "note";
+  m.textContent = (p.gone ? "Gone since " + when(p.gone) : "Last changed " + when(p.last_changed)) + " · first seen " + when(p.first_seen); r.append(m);
+  const pre = document.createElement("pre"); pre.textContent = p.text || "(no text)"; r.append(pre);
+}
+$("jobList").addEventListener("click", e => { const b = e.target.closest(".item"); if (!b) return; jobUrl = b.dataset.u; renderJobList(); renderJobReader(); });
+$("jobCsv").onclick = () => {
+  if (!jobChanges) return;
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"', by = new Map(jobPages.map(p => [p.url, p]));
+  const rows = ["change,url,title,run"];
+  for (const k of ["new", "changed", "gone"]) for (const u of jobChanges[k] || []) rows.push([k, u, (by.get(u) || {}).title || "", jobChanges.run_at].map(q).join(","));
+  save("spidy-" + jobSel + "-changes.csv", rows.join("\n"));
+};
+/* schedule builder */
+function freqUi() { const f = $("sFreq").value; $("sDayBox").hidden = f !== "weekly"; $("sEveryBox").hidden = f !== "custom"; }
+$("sFreq").addEventListener("change", freqUi); freqUi();
+$("url").addEventListener("change", () => { if (!$("sUrl").value) $("sUrl").value = $("url").value; });
+$("sMake").onclick = () => {
+  let u = $("sUrl").value.trim() || $("url").value.trim();
+  if (!u) { note("Add a website address to schedule."); $("sUrl").focus(); return; }
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  let host; try { host = new URL(u).hostname.replace(/^www\./, ""); } catch { note("That address doesn't look right."); return; }
+  const name = $("sName").value.trim() || host;
+  let id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "job";
+  const jobs = (sched.jobs || []).filter(j => j.id !== id);
+  const job = {id, name, url: u, max_pages: clamp(+$("sMax").value, 1, 2000, 50), frequency: $("sFreq").value, follow_robots: $("sRobots").checked, use_sitemap: $("sSitemap").checked, follow_links: true, wait_min: 6, wait_max: 12, enabled: true};
+  if (job.frequency === "weekly") job.day = $("sDay").value;
+  if (job.frequency === "custom") job.every_days = clamp(+$("sEvery").value, 2, 60, 3);
+  const path = $("sPath").value.trim(); if (path) job.path = path;
+  jobs.push(job);
+  $("sJson").value = JSON.stringify({jobs}, null, 2);
+  $("sOut").hidden = false;
+  note("Schedule ready for " + name + ". Copy it into GitHub to switch it on.");
+};
+$("sCopy").onclick = async () => { try { await navigator.clipboard.writeText($("sJson").value); note("Copied. Now paste it over everything in the schedules file."); } catch { $("sJson").select(); note("Select the text and copy it."); } };
+
 /* ---------- boot ---------- */
 (async () => {
   stats(); buttons();
@@ -609,6 +760,7 @@ $("resume").onclick = async () => {
     if (!mcp) $("noconn").hidden = false;
     if (!db) note("Saving is off in this view, so scrapes only last until you close the page. Downloads still work.");
   }
+  loadAuto();
   await refreshHistory();
   const live = crawls.find(c => c.status === "waiting" || c.status === "running" || c.status === "paused");
   if (live) {
