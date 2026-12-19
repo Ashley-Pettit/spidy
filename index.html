@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spidy</title>
+<meta name="claude:search" content="Spidy is a polite website scraper. Enter a website address and it crawls the site one page at a time with random waits, follows robots.txt and the sitemap, and saves each page's text. Animated redback spiders dangle from the header and walk along the progress bar. Results can be read, searched and downloaded as Markdown, JSON or CSV.">
+<meta name="description" content="Spidy crawls a website politely, one page at a time, and keeps the text for you.">
+<meta property="og:title" content="Spidy, the polite website scraper">
+<meta property="og:description" content="Point it at a website. It crawls politely, one page at a time, and keeps the text for you.">
+<meta property="og:image" content="https://ashley-pettit.github.io/spidy/og.png">
+<meta property="og:url" content="https://ashley-pettit.github.io/spidy/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f3effa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Creepster&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#1d1b26;--soft:#5d5870;--line:#e4e0ec;--lilac:#f3effa;--red:#d62839;--black:#17141f;--ok:#2f7d4f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0}
+button,input,select{font:inherit}
+button{min-height:44px;padding:0 18px;border-radius:10px;border:2px solid var(--black);background:#fff;color:var(--ink);font-weight:800;cursor:pointer}
+button.go{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,select{min-height:44px;font-size:16px;padding:8px 12px;border:2px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
+label{font-weight:700;font-size:14px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--lilac);border-bottom:2px solid var(--line);position:relative;overflow:hidden}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:center;min-height:300px;padding:26px 18px 30px}
+.logo{font-family:Creepster,Nunito,sans-serif;font-weight:400;font-size:clamp(56px,11vw,104px);letter-spacing:2px;color:var(--black)}
+.logo span{color:var(--red)}
+.tag{font-size:18px;color:var(--soft);max-width:34ch;margin-top:6px}
+.ver{position:absolute;right:10px;bottom:6px;font-size:12px;color:var(--soft)}
+.webbox{position:relative;height:280px}
+.webbox svg.web{position:absolute;inset:0;width:100%;height:100%}
+.dangler{position:absolute;top:0;display:flex;flex-direction:column;align-items:center;animation:drop 5s ease-in-out infinite;transform-origin:top center}
+.dangler .silk{width:1.5px;background:#8c859c}
+.dangler svg{width:54px;height:54px}
+@keyframes drop{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(34px) rotate(3deg)}}
+.legs path{animation:wiggle .5s ease-in-out infinite alternate;transform-origin:50px 50px}
+.legs path:nth-child(even){animation-delay:.25s}
+@keyframes wiggle{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+.walker{position:absolute;bottom:4px;left:-60px;width:44px;height:44px;animation:walk 16s linear infinite}
+@keyframes walk{0%{left:-60px}100%{left:110%}}
+@media(max-width:700px){.hero{grid-template-columns:1fr;min-height:0}.webbox{height:180px}}
+</style>
+<header>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="spider" viewBox="0 0 100 100">
+        <g class="legs" stroke="#17141f" stroke-width="4" fill="none" stroke-linecap="round">
+          <path d="M42 46 Q24 30 14 38"/><path d="M42 52 Q20 46 8 56"/><path d="M43 58 Q24 64 14 78"/><path d="M45 62 Q32 76 28 92"/>
+          <path d="M58 46 Q76 30 86 38"/><path d="M58 52 Q80 46 92 56"/><path d="M57 58 Q76 64 86 78"/><path d="M55 62 Q68 76 72 92"/>
+        </g>
+        <ellipse cx="50" cy="62" rx="15" ry="18" fill="#17141f"/>
+        <path d="M50 50 L54 60 L50 74 L46 60 Z" fill="#d62839"/>
+        <circle cx="50" cy="40" r="10" fill="#17141f"/>
+        <circle cx="46" cy="38" r="3" fill="#fff"/><circle cx="54" cy="38" r="3" fill="#fff"/>
+        <circle cx="46.6" cy="38.6" r="1.4" fill="#17141f"/><circle cx="54.6" cy="38.6" r="1.4" fill="#17141f"/>
+      </symbol>
+    </defs>
+  </svg>
+  <div class="wrap hero">
+    <div>
+      <h1 class="logo">Spi<span>dy</span></h1>
+      <p class="tag">Point it at a website. It crawls politely, one page at a time, and keeps the text for you.</p>
+      <div class="btns"><button id="share" type="button">Share Spidy</button></div>
+    </div>
+    <div class="webbox" aria-hidden="true">
+      <svg class="web" viewBox="0 0 400 280" preserveAspectRatio="xMidYMin slice" fill="none" stroke="#cbc3db" stroke-width="1.4">
+        <g transform="translate(400 0)">
+          <path d="M0 0 L-400 120 M0 0 L-330 260 M0 0 L-200 280 M0 0 L-80 280 M0 0 L-400 20"/>
+          <path d="M-60 18 Q-55 40 -50 48 Q-40 52 -20 60 M-120 36 Q-110 80 -100 96 Q-75 110 -40 120 M-185 56 Q-170 120 -155 144 Q-115 166 -60 180 M-250 75 Q-230 160 -210 192 Q-160 220 -80 240"/>
+        </g>
+      </svg>
+      <div class="dangler" style="left:12%;animation-duration:5.5s"><div class="silk" style="height:70px"></div><svg><use href="#spider"/></svg></div>
+      <div class="dangler" style="left:44%;animation-duration:4.2s;animation-delay:-1.5s"><div class="silk" style="height:120px"></div><svg><use href="#spider"/></svg></div>
+      <div class="dangler" style="left:74%;animation-duration:6.3s;animation-delay:-3s"><div class="silk" style="height:40px"></div><svg><use href="#spider"/></svg></div>
+      <svg class="walker"><use href="#spider"/></svg>
+    </div>
+  </div>
+  <div class="ver" id="ver">v3</div>
+</header>
+
+<style>
+main section{padding:28px 0;border-bottom:2px solid var(--line)}
+.form{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr) auto;gap:12px;align-items:end}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+details.adv{margin-top:16px;border:2px solid var(--line);border-radius:12px;padding:10px 14px}
+details.adv summary{cursor:pointer;font-weight:800;min-height:28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:12px}
+.chk{display:flex;gap:10px;align-items:center;font-weight:600}
+.chk input{width:22px;min-height:22px;height:22px}
+.note{font-size:14px;color:var(--soft);margin-top:8px}
+.sw{display:inline-flex;align-items:center;gap:12px;margin-top:16px;min-height:44px;cursor:pointer;font-weight:800}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw .knob{width:52px;height:30px;border-radius:30px;background:#b9b3c6;position:relative;transition:background .2s;flex:none}
+.sw .knob::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+.sw input:checked+.knob{background:var(--ok)}
+.sw input:checked+.knob::after{left:25px}
+.sw input:focus-visible+.knob{outline:3px solid var(--red);outline-offset:2px}
+.warn{background:#fff4f4;border:2px solid var(--red);border-radius:12px;padding:12px 14px;margin-top:14px}
+@media(max-width:700px){.form{grid-template-columns:1fr}}
+</style>
+<main>
+<section>
+  <div class="wrap">
+    <h2 style="font-size:32px">Pick a website to crawl</h2>
+    <form class="form" id="f" style="margin-top:14px">
+      <div><label for="url">Website address</label><input id="url" type="url" placeholder="https://www.example.com.au" required></div>
+      <div><label for="max">Max pages</label><input id="max" type="number" min="1" max="2000" value="50"></div>
+      <button class="go" id="start" type="submit">Start crawl</button>
+    </form>
+    <label class="sw"><input id="robots" type="checkbox" role="switch" checked><span class="knob" aria-hidden="true"></span><span id="robotsL">Follow robots.txt: on</span></label>
+    <p class="note" id="robotsN" hidden>Spidy will crawl pages the site's robots.txt asks bots to skip. Only turn this off when you have the site owner's OK.</p>
+    <details class="adv">
+      <summary>Advanced settings</summary>
+      <div class="grid">
+        <div><label for="wmin">Wait after each page, min (sec)</label><input id="wmin" type="number" min="3" value="6"></div>
+        <div><label for="wmax">Wait after each page, max (sec)</label><input id="wmax" type="number" min="3" value="12"></div>
+        <div><label for="bevery">Long break every (pages)</label><input id="bevery" type="number" min="5" value="50"></div>
+        <div><label for="blen">Long break length (min)</label><input id="blen" type="number" min="1" value="2"></div>
+        <div><label for="path">Only crawl under this path</label><input id="path" type="text" placeholder="/residents/"></div>
+      </div>
+      <div class="grid">
+        <label class="chk"><input id="sitemap" type="checkbox" checked> Use the sitemap</label>
+        <label class="chk"><input id="links" type="checkbox" checked> Follow links on pages</label>
+        <label class="chk"><input id="fresh" type="checkbox" checked> Live pages, not cached copies</label>
+      </div>
+      <p class="note">If the site blocks a request, Spidy stops straight away, waits 30 minutes, then carries on 50% slower. After 4 blocks it stops for good. Each page gets 90 seconds before it's skipped.</p>
+    </details>
+    <div class="warn" id="noconn" hidden>Spidy fetches pages through your <b>Parallel Search</b> connector. Connect it in Claude's connector settings, then reload this page.</div>
+  </div>
+</section>
+
+<style>
+.status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}
+.stat{border:2px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:30px;line-height:1.1}
+.stat span{font-size:14px;color:var(--soft)}
+.track{position:relative;height:64px;margin-top:18px;border-bottom:3px solid var(--black)}
+.track .fill{position:absolute;left:0;bottom:-3px;height:3px;background:var(--red);width:0}
+.track svg{position:absolute;bottom:-4px;width:52px;height:52px;margin-left:-26px;left:0;transition:left .6s}
+.track.idle .legs path{animation:none}
+.zz{position:absolute;bottom:44px;font-weight:800;color:var(--soft);font-size:14px;margin-left:16px}
+.now{margin-top:10px;font-weight:700;overflow-wrap:anywhere}
+.banner{background:#fff4f4;border:2px solid var(--red);border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:700}
+@media(max-width:600px){.status{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section id="runbox">
+  <div class="wrap">
+    <h2 style="font-size:28px" id="runTitle">No crawl running</h2>
+    <div class="status">
+      <div class="stat"><b id="sDone">0</b><span>pages saved</span></div>
+      <div class="stat"><b id="sQueue">0</b><span>waiting in the queue</span></div>
+      <div class="stat"><b id="sSkip">0</b><span>skipped or failed</span></div>
+      <div class="stat"><b id="sNext">–</b><span id="sNextL">next page in</span></div>
+    </div>
+    <div class="track idle" id="track"><div class="fill" id="fill"></div><span class="zz" id="zz" hidden>zzz</span><svg id="crawler"><use href="#spider"/></svg></div>
+    <div class="now" id="now"></div>
+    <div class="banner" id="banner" hidden></div>
+    <div class="btns">
+      <button id="pause" disabled>Pause</button>
+      <button id="resume" disabled>Resume</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+  </div>
+</section>
+
+<style>
+.res{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;margin-top:14px}
+.list{border:2px solid var(--line);border-radius:12px;max-height:560px;overflow:auto}
+.item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 14px;background:#fff;font-weight:600;min-height:44px}
+.item small{display:block;color:var(--soft);font-weight:400;overflow-wrap:anywhere}
+.item.sel{background:var(--lilac)}
+.item.bad{color:var(--soft)}
+.reader{border:2px solid var(--line);border-radius:12px;padding:16px;max-height:560px;overflow:auto}
+.reader pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 Nunito,system-ui,sans-serif;margin:10px 0 0}
+.reader a{color:var(--red);overflow-wrap:anywhere}
+.history{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.history button{font-weight:600;border-width:2px;border-color:var(--line)}
+.history button.sel{border-color:var(--black)}
+@media(max-width:800px){.res{grid-template-columns:1fr}}
+</style>
+<section>
+  <div class="wrap">
+    <h2 style="font-size:28px">Your scrapes</h2>
+    <div class="history" id="hist"></div>
+    <div class="btns">
+      <button id="dlMd" disabled>Download Markdown</button>
+      <button id="dlJson" disabled>Download JSON</button>
+      <button id="dlCsv" disabled>Download CSV</button>
+      <button id="cpMd" disabled>Copy Markdown</button>
+      <button id="del" disabled>Delete this scrape</button>
+    </div>
+    <div style="margin-top:12px"><label for="q">Search pages</label><input id="q" type="search" placeholder="Filter by title, address or text"></div>
+    <div class="res">
+      <div class="list" id="list"><p class="note" style="padding:12px">Pages show here as Spidy saves them.</p></div>
+      <div class="reader" id="reader"><p class="note">Pick a page to read its text.</p></div>
+    </div>
+    <p class="note" id="msg" role="status"></p>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const VERSION = "v3";
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const BLOCK_WAIT = 30 * 60 * 1000, MAX_BLOCKS = 4, STEP_LIMIT = 90 * 1000, MAX_TEXT = 150000;
+const SKIP_EXT = /\.(pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|pptx?|mp4|mp3|wav|ico|css|js|xml|rss|json|csv|txt|ics|dmg|exe)(\?|$)/i;
+const BLOCK_RX = /access denied|content unavailable|been blocked|access from automated|too many requests|verify you are human|captcha|forbidden|rate limit|\b403\b|\b429\b/i;
+
+let mcp = null, db = null, uid = null, downloads = null;
+const standalone = !(window.claude && window.claude.use);
+const SITE = "https://ashley-pettit.github.io/spidy/";
+const LS = "spidy-store-v1";
+function loadLocal() { try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch { return {}; } }
+function saveLocal() { if (!standalone) return; try { localStorage.setItem(LS, JSON.stringify(mem)); } catch { note("This browser is out of room to keep scrapes. Download what you need, then delete old scrapes."); } }
+let crawl = null;      // current crawl state (meta)
+let pages = [];        // pages of the viewed crawl
+let viewId = null, selUrl = null;
+let running = false, paused = false, stopFlag = false, waitUntil = 0, waitLabel = "", resumeTimer = null;
+const mem = standalone ? loadLocal() : {};        // fallback store when db is missing
+
+$("ver").textContent = VERSION;
+
+/* ---------- storage ---------- */
+const base = () => "data/users/" + uid;
+async function saveMeta(c) {
+  const m = {...c};
+  if (!db) { mem[c.id] = mem[c.id] || {meta:null,pages:[]}; mem[c.id].meta = m; saveLocal(); return; }
+  try { await db.doc(base() + "/" + c.id).set(m); } catch (e) { note("Couldn't save progress: " + e.message); }
+}
+async function savePage(cid, p) {
+  if (!db) { mem[cid].pages.push(p); saveLocal(); return; }
+  try { await db.doc(base() + "/lists/" + cid + "/" + key(p.url)).set(p); } catch (e) { note("Couldn't save a page: " + e.message); }
+}
+function key(u) { let h = 0; for (const ch of u) h = (h * 31 + ch.charCodeAt(0)) | 0; return "p" + (h >>> 0).toString(36) + u.length; }
+async function listCrawls() {
+  if (!db) return Object.values(mem).map(x => x.meta).filter(Boolean);
+  const s = await db.collection(base()).get();
+  return s.docs.map(d => d.data()).filter(x => x && x.id);
+}
+async function loadPages(cid) {
+  if (!db) return (mem[cid]?.pages || []).slice();
+  const s = await db.collection(base() + "/lists/" + cid).get();
+  return s.docs.map(d => d.data()).sort((a, b) => a.n - b.n);
+}
+async function deleteCrawl(cid) {
+  if (!db) { delete mem[cid]; saveLocal(); return; }
+  const s = await db.collection(base() + "/lists/" + cid).get();
+  for (const d of s.docs) await db.doc(base() + "/lists/" + cid + "/" + d.id).delete();
+  await db.doc(base() + "/" + cid).delete();
+}
+
+/* ---------- fetching ---------- */
+function withLimit(p, ms) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]); }
+async function fetchJina(url, fresh) {
+  const h = {"Accept": "application/json"}; if (fresh) h["X-No-Cache"] = "true";
+  const r = await withLimit(fetch("https://r.jina.ai/" + url, {headers: h}), STEP_LIMIT);
+  let j = null; try { j = await r.json(); } catch {}
+  if (!r.ok || !j || !j.data) return {ok: false, error: (j && (j.readableMessage || j.message)) || ("HTTP " + r.status)};
+  return {ok: true, title: j.data.title || "", text: j.data.content || ""};
+}
+async function fetchPage(url, fresh) {
+  if (!mcp) return fetchJina(url, fresh);
+  const res = await withLimit(mcp.callTool("Parallel Search", "web_fetch", {urls: [url], full_content: true, allow_live_fetch: !!fresh, objective: "Full text content of this page"}), STEP_LIMIT);
+  let p = res && res.payload;
+  if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {results: [{url, title: "", full_content: p}]}; } }
+  if ((!p || !p.results) && res && res.content) {
+    for (const b of res.content) if (b.type === "text") { try { const j = JSON.parse(b.text); if (j.results) { p = j; break; } } catch {} }
+  }
+  const r = p && p.results && p.results[0];
+  const err = p && p.errors && p.errors[0];
+  if (!r) return {ok: false, error: err ? (err.message || err.error_type || JSON.stringify(err)) : "No content returned"};
+  const text = r.full_content || (r.excerpts || []).join("\n\n") || "";
+  return {ok: true, title: r.title || "", text};
+}
+
+/* ---------- robots & links ---------- */
+function parseRobots(t) {
+  const toks = [...t.matchAll(/(user-agent|disallow|allow|crawl-delay|sitemap)\s*:\s*(\S*)/gi)].map(m => [m[1].toLowerCase(), m[2]]);
+  const groups = []; let g = null, lastUA = false;
+  const sitemaps = [];
+  for (const [k, v] of toks) {
+    if (k === "sitemap") { if (/^https?:/i.test(v)) sitemaps.push(v); continue; }
+    if (k === "user-agent") { if (!lastUA) { g = {ua: [], rules: [], delay: 0}; groups.push(g); } g.ua.push(v.toLowerCase()); lastUA = true; continue; }
+    lastUA = false; if (!g) continue;
+    if (k === "crawl-delay") g.delay = parseFloat(v) || 0;
+    else g.rules.push({allow: k === "allow", path: v});
+  }
+  const mine = groups.find(x => x.ua.includes("spidy")) || groups.find(x => x.ua.includes("*")) || {rules: [], delay: 0};
+  return {rules: mine.rules.filter(r => r.path), delay: mine.delay, sitemaps};
+}
+function rx(p) { return new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\\\$$/, "$")); }
+function robotsOk(c, u) {
+  if (!c.set.robots || !c.robots) return true;
+  const path = new URL(u).pathname + new URL(u).search;
+  let best = null;
+  for (const r of c.robots.rules) if (rx(r.path).test(path) && (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow))) best = r;
+  return !best || best.allow;
+}
+const hostOf = u => new URL(u).hostname.replace(/^www\./, "");
+function norm(u, from) {
+  try { const x = new URL(u, from); x.hash = ""; if (!/^https?:$/.test(x.protocol)) return null; return x.href; } catch { return null; }
+}
+function wanted(c, u) {
+  if (!u || hostOf(u) !== c.host || SKIP_EXT.test(new URL(u).pathname)) return false;
+  if (c.set.path && !new URL(u).pathname.startsWith(c.set.path)) return false;
+  return true;
+}
+function enqueue(c, u) {
+  if (!wanted(c, u) || c.seen.includes(u)) return;
+  c.seen.push(u);
+  if (!robotsOk(c, u)) { c.robotsSkipped++; return; }
+  c.queue.push(u);
+}
+function linksIn(text, from) {
+  const out = [];
+  for (const m of text.matchAll(/\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g)) out.push(norm(m[1], from));
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"')\]]+/g)) out.push(norm(m[0], from));
+  return out.filter(Boolean);
+}
+
+/* ---------- waits ---------- */
+async function politeWait(ms, label) {
+  waitUntil = Date.now() + ms; waitLabel = label; tick();
+  while (Date.now() < waitUntil) { if (stopFlag || paused) break; await sleep(250); }
+  waitUntil = 0; waitLabel = "";
+}
+function pauseMs(c) {
+  const f = c.slow || 1, mn = c.set.wmin * 1000 * f, mx = Math.max(c.set.wmax, c.set.wmin) * 1000 * f;
+  const robo = (c.robots && c.set.robots ? c.robots.delay : 0) * 1000;
+  return Math.max(robo, mn + Math.random() * (mx - mn));
+}
+
+/* ---------- crawl loop ---------- */
+async function startCrawl() {
+  if (running) return;
+  let u = $("url").value.trim();
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  const start = norm(u);
+  if (!start) { note("That address doesn't look right."); return; }
+  const set = {
+    max: clamp(+$("max").value, 1, 2000, 50), wmin: clamp(+$("wmin").value, 3, 600, 6), wmax: clamp(+$("wmax").value, 3, 600, 12),
+    bevery: clamp(+$("bevery").value, 5, 1000, 50), blen: clamp(+$("blen").value, 1, 60, 2),
+    path: $("path").value.trim(), robots: $("robots").checked, sitemap: $("sitemap").checked, links: $("links").checked, fresh: $("fresh").checked
+  };
+  crawl = {id: "c" + Date.now().toString(36), start, host: hostOf(start), created: new Date().toLocaleString("en-AU"), status: "running",
+    set, queue: [], seen: [], done: 0, failed: 0, robotsSkipped: 0, loads: 0, slow: 1, blocks: 0, robots: null, setupDone: false, resumeAt: 0};
+  if (!db) mem[crawl.id] = {meta: null, pages: []};
+  pages = []; viewId = crawl.id; selUrl = null;
+  await saveMeta(crawl); await refreshHistory(); renderList(); renderReader();
+  run();
+}
+const clamp = (v, a, b, d) => isFinite(v) && v >= a ? Math.min(v, b) : d;
+
+async function setup(c) {
+  const origin = new URL(c.start).origin;
+  if (c.set.robots || c.set.sitemap) {
+    show("Reading robots.txt");
+    const r = await safeFetch(c, origin + "/robots.txt");
+    if (r === "blocked") return false;
+    c.robots = r && r.ok ? parseRobots(r.text) : {rules: [], delay: 0, sitemaps: []};
+    await politeWait(pauseMs(c), "next step in");
+    if (stopFlag || paused) return false;
+  }
+  enqueue(c, c.start);
+  if (c.set.sitemap) {
+    let maps = (c.robots && c.robots.sitemaps.length ? c.robots.sitemaps : [origin + "/sitemap.xml"]).slice(0, 2);
+    let fetched = 0;
+    while (maps.length && fetched < 4 && c.queue.length < c.set.max * 3) {
+      const sm = maps.shift(); fetched++;
+      show("Reading sitemap " + sm);
+      const r = await safeFetch(c, sm);
+      if (r === "blocked") return false;
+      if (r && r.ok) {
+        const urls = [...r.text.matchAll(/https?:\/\/[^\s<>"']+/g)].map(m => m[0].replace(/[).,]+$/, ""));
+        for (const x of urls) { if (/\.xml(\.gz)?$/i.test(x) && hostOf(x) === c.host) { if (maps.length < 6) maps.push(x); } else enqueue(c, norm(x)); }
+      }
+      await politeWait(pauseMs(c), "next step in");
+      if (stopFlag || paused) return false;
+    }
+  }
+  c.setupDone = true; await saveMeta(c);
+  return true;
+}
+
+async function safeFetch(c, url) {
+  c.loads++;
+  try {
+    const r = await fetchPage(url, c.set.fresh);
+    if (r.ok && r.text.length < 2500 && BLOCK_RX.test(r.text)) return await blocked(c, url, "The site showed a block page");
+    if (!r.ok && BLOCK_RX.test(r.error)) return await blocked(c, url, r.error);
+    return r;
+  } catch (e) {
+    const m = (e && (e.message || e.code)) || "error";
+    if (BLOCK_RX.test(m)) return await blocked(c, url, m);
+    if (/not_connected|server_not_connected|denied|unauthor|consent/i.test(m)) { noConn(m); stopFlag = true; return "blocked"; }
+    return {ok: false, error: m === "timeout" ? "No answer in 90 seconds" : m};
+  }
+}
+
+async function blocked(c, url, why) {
+  c.blocks++;
+  if (c.blocks >= MAX_BLOCKS) {
+    c.status = "stopped"; c.resumeAt = 0; await saveMeta(c);
+    banner("Blocked " + c.blocks + " times, so Spidy has stopped for good. Check with the site owner before trying again. Last block: " + why);
+    stopFlag = true; return "blocked";
+  }
+  c.slow = +(c.slow * 1.5).toFixed(2);
+  c.status = "waiting"; c.resumeAt = Date.now() + BLOCK_WAIT; c.queue.unshift(url);
+  if (c.seen.indexOf(url) < 0) c.seen.push(url);
+  await saveMeta(c);
+  scheduleResume(c);
+  stopFlag = true;
+  return "blocked";
+}
+function scheduleResume(c) {
+  clearTimeout(resumeTimer);
+  const t = new Date(c.resumeAt).toLocaleTimeString("en-AU", {hour: "numeric", minute: "2-digit"});
+  banner("The site declined a request. Spidy will carry on by itself at " + t + ", " + Math.round((c.slow - 1) * 100) + "% slower (block " + c.blocks + " of " + MAX_BLOCKS + "). Keep this page open.");
+  waitUntil = c.resumeAt; waitLabel = "restart in"; tick();
+  resumeTimer = setTimeout(() => { if (crawl && crawl.id === c.id && crawl.status === "waiting") { c.status = "running"; hideBanner(); run(); } }, Math.max(0, c.resumeAt - Date.now()));
+  buttons();
+}
+
+async function run() {
+  const c = crawl; if (!c || running) return;
+  running = true; stopFlag = false; paused = false; c.status = "running"; hideBanner(); buttons();
+  try {
+    if (!c.setupDone) { const ok = await setup(c); if (!ok) return; }
+    while (c.queue.length && c.done < c.set.max && !stopFlag && !paused) {
+      const url = c.queue.shift();
+      show(url);
+      const r = await safeFetch(c, url);
+      if (r === "blocked") return;
+      const p = {n: c.done + c.failed + 1, url, title: "", words: 0, text: "", status: "ok", at: new Date().toISOString()};
+      if (r.ok && r.text.trim()) {
+        p.title = r.title || url; p.text = r.text.slice(0, MAX_TEXT); p.words = (r.text.match(/\S+/g) || []).length;
+        c.done++;
+        if (c.set.links) for (const l of linksIn(r.text, url)) enqueue(c, l);
+      } else { p.status = "failed"; p.title = r.error || "Empty page"; c.failed++; }
+      if (c.seen.length > 20000) c.seen = c.seen.slice(-20000);
+      if (viewId === c.id) { pages.push(p); renderList(); }
+      await savePage(c.id, p); await saveMeta(c); stats();
+      if (!c.queue.length || c.done >= c.set.max) break;
+      const handled = c.done + c.failed;
+      if (handled % c.set.bevery === 0) await politeWait(c.set.blen * 60000 * c.slow, "long break, back in");
+      else await politeWait(pauseMs(c), "next page in");
+    }
+    if (!stopFlag && !paused) { c.status = "finished"; await saveMeta(c); show("Finished. " + c.done + " pages saved."); }
+    else if (paused) { c.status = "paused"; await saveMeta(c); show("Paused. Press Resume to carry on."); }
+    else if (c.status === "running") { c.status = "stopped"; await saveMeta(c); show("Stopped."); }
+  } finally { running = false; buttons(); stats(); refreshHistory(); }
+}
+
+/* ---------- UI ---------- */
+function show(t) { $("now").textContent = t; $("runTitle").textContent = crawl ? "Crawling " + crawl.host : "No crawl running"; }
+function note(t) { $("msg").textContent = t; }
+function banner(t) { $("banner").textContent = t; $("banner").hidden = false; }
+function hideBanner() { $("banner").hidden = true; }
+function noConn(m) { $("noconn").hidden = false; note("Connector problem: " + m); }
+function stats() {
+  const c = crawl;
+  $("sDone").textContent = c ? c.done : 0;
+  $("sQueue").textContent = c ? Math.max(0, Math.min(c.queue.length, c.set.max - c.done)) : 0;
+  $("sSkip").textContent = c ? c.failed + c.robotsSkipped : 0;
+  const pct = c ? Math.min(100, c.done / c.set.max * 100) : 0;
+  $("fill").style.width = pct + "%"; $("crawler").style.left = pct + "%"; $("zz").style.left = pct + "%";
+}
+function tick() {
+  const left = waitUntil - Date.now();
+  const sleeping = left > 0;
+  $("sNext").textContent = sleeping ? (left > 90000 ? Math.ceil(left / 60000) + " min" : Math.ceil(left / 1000) + "s") : (running ? "now" : "–");
+  $("sNextL").textContent = sleeping ? waitLabel : "next page in";
+  $("track").classList.toggle("idle", !running || sleeping);
+  $("zz").hidden = !sleeping;
+}
+setInterval(tick, 500);
+function buttons() {
+  const c = crawl, has = !!c, waiting = has && c.status === "waiting";
+  $("start").disabled = running || waiting;
+  $("pause").disabled = !running;
+  $("resume").disabled = running || !has || !["paused", "stopped", "waiting"].includes(c.status) || c.blocks >= MAX_BLOCKS || !c.queue.length && c.setupDone;
+  $("stop").disabled = !running && !waiting;
+  const any = pages.some(p => p.status === "ok");
+  for (const id of ["dlMd", "dlJson", "dlCsv", "cpMd"]) $(id).disabled = !any;
+  $("dlMd").hidden = $("dlJson").hidden = $("dlCsv").hidden = !downloads && !standalone;
+  $("del").disabled = !viewId || (running && crawl && crawl.id === viewId);
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]));
+function renderList() {
+  const q = $("q").value.trim().toLowerCase();
+  const rows = pages.filter(p => !q || (p.title + " " + p.url + " " + p.text).toLowerCase().includes(q));
+  $("list").innerHTML = rows.length ? rows.map(p => `<button class="item${p.url === selUrl ? " sel" : ""}${p.status !== "ok" ? " bad" : ""}" data-u="${esc(p.url)}">${esc(p.status === "ok" ? p.title : "Skipped: " + p.title)}<small>${esc(p.url)}${p.status === "ok" ? " · " + p.words + " words" : ""}</small></button>`).join("")
+    : `<p class="note" style="padding:12px">${pages.length ? "No pages match." : "Pages show here as Spidy saves them."}</p>`;
+  buttons();
+}
+function renderReader() {
+  const p = pages.find(x => x.url === selUrl), r = $("reader");
+  if (!p) { r.innerHTML = '<p class="note">Pick a page to read its text.</p>'; return; }
+  r.innerHTML = "";
+  const h = document.createElement("h3"); h.style.fontSize = "22px"; h.textContent = p.title; r.append(h);
+  const a = document.createElement("a"); a.textContent = p.url; if (/^https:\/\//.test(p.url)) a.href = p.url; a.target = "_blank"; a.rel = "noopener"; r.append(a);
+  const m = document.createElement("p"); m.className = "note"; m.textContent = p.words + " words · saved " + new Date(p.at).toLocaleString("en-AU"); r.append(m);
+  const pre = document.createElement("pre"); pre.textContent = p.text || "(no text)"; r.append(pre);
+}
+$("list").addEventListener("click", e => { const b = e.target.closest(".item"); if (!b) return; selUrl = b.dataset.u; renderList(); renderReader(); });
+$("q").addEventListener("input", renderList);
+function robotsUi() { const on = $("robots").checked; $("robotsL").textContent = "Follow robots.txt: " + (on ? "on" : "off"); $("robotsN").hidden = on; }
+$("robots").addEventListener("change", robotsUi); robotsUi();
+
+let crawls = [];
+async function refreshHistory() {
+  try { crawls = (await listCrawls()).sort((a, b) => b.id.localeCompare(a.id)); } catch (e) { note("Couldn't load past scrapes: " + e.message); }
+  $("hist").innerHTML = crawls.length ? crawls.map(c => `<button data-id="${esc(c.id)}" class="${c.id === viewId ? "sel" : ""}">${esc(c.host)} · ${esc(c.done)} pages · ${esc(c.status)}</button>`).join("") : '<p class="note">No scrapes yet.</p>';
+}
+$("hist").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  viewId = b.dataset.id; selUrl = null;
+  if (crawl && crawl.id === viewId) pages = await loadPages(viewId); else pages = await loadPages(viewId);
+  if (!running) { const c = crawls.find(x => x.id === viewId); if (c && !(crawl && crawl.status === "waiting")) { crawl = {...c, queue: [...c.queue], seen: [...c.seen]}; stats(); show(c.status === "finished" ? "Finished. " + c.done + " pages saved." : "This scrape is " + c.status + "."); } }
+  refreshHistory(); renderList(); renderReader();
+});
+
+/* ---------- export ---------- */
+function okPages() { return pages.filter(p => p.status === "ok"); }
+function viewHost() { const c = crawls.find(x => x.id === viewId) || crawl; return c ? c.host : "site"; }
+function asMd() {
+  return `# Spidy scrape: ${viewHost()}\n\n${okPages().length} pages, ${new Date().toLocaleDateString("en-AU")}\n\n` + okPages().map(p => `---\n\n## ${p.title}\n\n${p.url}\n\n${p.text}\n`).join("\n");
+}
+function asCsv() {
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  return ["url,title,words,status,saved"].concat(pages.map(p => [p.url, p.title, p.words, p.status, p.at].map(q).join(","))).join("\n");
+}
+async function save(name, data) {
+  if (!downloads) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], {type: "text/plain"})); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); note("Saved " + name); return;
+  }
+  try { await downloads.save({filename: name, data}); note("Saved " + name); } catch (e) { note("Download didn't happen: " + (e.message || e.code)); }
+}
+const fname = ext => "spidy-" + viewHost().replace(/[^a-z0-9.-]/gi, "-") + "." + ext;
+$("dlMd").onclick = () => save(fname("md"), asMd());
+$("dlJson").onclick = () => save(fname("json"), JSON.stringify({site: viewHost(), pages: okPages()}, null, 2));
+$("dlCsv").onclick = () => save(fname("csv"), asCsv());
+$("cpMd").onclick = async () => { try { await navigator.clipboard.writeText(asMd()); note("Copied " + okPages().length + " pages as Markdown."); } catch { note("Copy was blocked by the browser."); } };
+
+/* delete with an in-page confirm */
+$("del").onclick = async () => {
+  const b = $("del");
+  if (b.dataset.arm !== "1") { b.dataset.arm = "1"; b.textContent = "Tap again to delete for good"; setTimeout(() => { b.dataset.arm = ""; b.textContent = "Delete this scrape"; }, 5000); return; }
+  b.dataset.arm = ""; b.textContent = "Delete this scrape";
+  const id = viewId;
+  try { await deleteCrawl(id); } catch (e) { note("Couldn't delete: " + e.message); return; }
+  if (crawl && crawl.id === id) { clearTimeout(resumeTimer); crawl = null; hideBanner(); stats(); show(""); }
+  viewId = null; pages = []; selUrl = null; note("Scrape deleted."); refreshHistory(); renderList(); renderReader();
+};
+
+/* ---------- share ---------- */
+$("share").onclick = async () => {
+  const d = {title: "Spidy", text: "Spidy, the polite website scraper", url: SITE};
+  try { if (navigator.share) { await navigator.share(d); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(SITE); note("Link copied: " + SITE); } catch { note("Share this link: " + SITE); }
+};
+
+/* ---------- controls ---------- */
+$("f").addEventListener("submit", e => { e.preventDefault(); if (!mcp && !standalone) { noConn("not connected"); return; } startCrawl(); });
+$("pause").onclick = () => { paused = true; waitUntil = 0; show("Pausing after this step..."); };
+$("stop").onclick = async () => {
+  stopFlag = true; waitUntil = 0; clearTimeout(resumeTimer);
+  if (crawl && crawl.status === "waiting") { crawl.status = "stopped"; crawl.resumeAt = 0; await saveMeta(crawl); hideBanner(); }
+  if (!running) { show("Stopped."); buttons(); refreshHistory(); }
+};
+$("resume").onclick = async () => {
+  if (!crawl || (!mcp && !standalone)) return;
+  clearTimeout(resumeTimer); hideBanner(); viewId = crawl.id;
+  pages = await loadPages(crawl.id); renderList(); run();
+};
+
+/* ---------- boot ---------- */
+(async () => {
+  stats(); buttons();
+  if (standalone) {
+    note("Pages are read through r.jina.ai, a free reader service. Your scrapes are kept in this browser only.");
+  } else {
+    [mcp, db, downloads] = await Promise.all([claude.use("mcp"), claude.use("db"), claude.use("downloads")]);
+    const user = await claude.use("user");
+    try { uid = user ? await user.id() : null; } catch {}
+    if (!uid) db = null;
+    if (!mcp) $("noconn").hidden = false;
+    if (!db) note("Saving is off in this view, so scrapes only last until you close the page. Downloads still work.");
+  }
+  await refreshHistory();
+  const live = crawls.find(c => c.status === "waiting" || c.status === "running" || c.status === "paused");
+  if (live) {
+    crawl = {...live, queue: [...live.queue], seen: [...live.seen]}; viewId = crawl.id;
+    pages = await loadPages(crawl.id); renderList(); stats(); show("Picked up your " + crawl.host + " scrape.");
+    if (crawl.status === "waiting" && crawl.resumeAt > Date.now()) scheduleResume(crawl);
+    else { crawl.status = "paused"; show("Your " + crawl.host + " scrape was interrupted. Press Resume to carry on from page " + (crawl.done + 1) + "."); }
+    refreshHistory();
+  }
+  buttons();
+})();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#f input,.adv input').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
