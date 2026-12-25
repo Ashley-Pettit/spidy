@@ -93,7 +93,7 @@ header{background:var(--lilac);border-bottom:2px solid var(--line);position:rela
       <svg class="walker"><use href="#spider"/></svg>
     </div>
   </div>
-  <div class="ver" id="ver">v4</div>
+  <div class="ver" id="ver">v5</div>
 </header>
 
 <style>
@@ -121,7 +121,7 @@ details.adv summary{cursor:pointer;font-weight:800;min-height:28px}
   <div class="wrap">
     <h2 style="font-size:32px">Pick a website to crawl</h2>
     <form class="form" id="f" style="margin-top:14px">
-      <div><label for="url">Website address</label><input id="url" type="url" placeholder="https://www.example.com.au" required></div>
+      <div><label for="url">Website address</label><input id="url" type="text" inputmode="url" autocapitalize="off" autocomplete="url" spellcheck="false" placeholder="www.example.com.au" required></div>
       <div><label for="max">Max pages</label><input id="max" type="number" min="1" max="2000" value="50"></div>
       <button class="go" id="start" type="submit">Start crawl</button>
     </form>
@@ -286,24 +286,48 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;bord
 
 <script>
 {
-const VERSION = "v4";
+const VERSION = "v5";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BLOCK_WAIT = 30 * 60 * 1000, MAX_BLOCKS = 4, STEP_LIMIT = 90 * 1000, MAX_TEXT = 150000;
 const SKIP_EXT = /\.(pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|pptx?|mp4|mp3|wav|ico|css|js|xml|rss|json|csv|txt|ics|dmg|exe)(\?|$)/i;
 const BLOCK_RX = /access denied|content unavailable|been blocked|access from automated|too many requests|verify you are human|captcha|forbidden|rate limit|\b403\b|\b429\b/i;
+/* In a page's own words the test is stricter. "Protected by reCAPTCHA", "Lot 403" and "forbidden items" are ordinary pages */
+const BLOCK_PAGE_RX = /access denied|content unavailable|been blocked|access from automated|too many requests|verify (that )?you are (a )?human|(complete|solve) (the|a|this) captcha to|rate limit(ed| exceeded)/i;
 
 let mcp = null, db = null, uid = null, downloads = null;
 const standalone = !(window.claude && window.claude.use);
 const SITE = "https://ashley-pettit.github.io/spidy/";
-const LS = "spidy-store-v1";
-function loadLocal() { try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch { return {}; } }
-function saveLocal() { if (!standalone) return; try { localStorage.setItem(LS, JSON.stringify(mem)); } catch { note("This browser is out of room to keep scrapes. Download what you need, then delete old scrapes."); } }
+/* On the website, scrapes are kept in IndexedDB, which has room for thousands of pages. (It used to be localStorage, which holds about 5 MB.) */
+const OLD_LS = "spidy-store-v1";
+let shelf = null;
+function openShelf() {
+  return new Promise(done => {
+    let rq; try { rq = indexedDB.open("spidy", 1); } catch { return done(null); }
+    rq.onupgradeneeded = () => { rq.result.createObjectStore("crawls", {keyPath: "id"}); rq.result.createObjectStore("pages", {keyPath: ["cid", "url"]}).createIndex("cid", "cid"); };
+    rq.onsuccess = () => done(rq.result); rq.onerror = rq.onblocked = () => done(null);
+  });
+}
+function onShelf(name, mode, fn) {
+  return new Promise((ok, no) => { const t = shelf.transaction(name, mode), r = fn(t.objectStore(name)); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error("storage is full")); });
+}
+async function keepOnShelf(name, fn) { try { await onShelf(name, "readwrite", fn); } catch { note("This browser is out of room to keep scrapes. Download what you need, then delete old scrapes."); } }
+/* scrapes from before the move */
+async function moveOldScrapes() {
+  let old; try { old = JSON.parse(localStorage.getItem(OLD_LS) || "{}"); } catch { return; }
+  const all = Object.values(old).filter(x => x && x.meta && x.meta.id);
+  if (!all.length) return;
+  try {
+    await onShelf("crawls", "readwrite", s => { for (const x of all) s.put(x.meta); });
+    await onShelf("pages", "readwrite", s => { for (const x of all) for (const p of x.pages || []) s.put({...p, cid: x.meta.id}); });
+    localStorage.removeItem(OLD_LS);
+  } catch { /* leave the old copy where it is and try again next time */ }
+}
 let crawl = null;      // current crawl state (meta)
 let pages = [];        // pages of the viewed crawl
 let viewId = null, selUrl = null;
 let running = false, paused = false, stopFlag = false, waitUntil = 0, waitLabel = "", resumeTimer = null;
-const mem = standalone ? loadLocal() : {};        // fallback store when db is missing
+const mem = {};        // fallback store when there's nowhere else to keep them
 
 $("ver").textContent = VERSION;
 
@@ -311,26 +335,34 @@ $("ver").textContent = VERSION;
 const base = () => "data/users/" + uid;
 async function saveMeta(c) {
   const m = {...c};
-  if (!db) { mem[c.id] = mem[c.id] || {meta:null,pages:[]}; mem[c.id].meta = m; saveLocal(); return; }
+  if (shelf) return keepOnShelf("crawls", s => { s.put(m); });
+  if (!db) { mem[c.id] = mem[c.id] || {meta:null,pages:[]}; mem[c.id].meta = m; return; }
   try { await db.doc(base() + "/" + c.id).set(m); } catch (e) { note("Couldn't save progress: " + e.message); }
 }
 async function savePage(cid, p) {
-  if (!db) { mem[cid].pages.push(p); saveLocal(); return; }
+  if (shelf) return keepOnShelf("pages", s => { s.put({...p, cid}); });
+  if (!db) { mem[cid].pages.push(p); return; }
   try { await db.doc(base() + "/lists/" + cid + "/" + key(p.url)).set(p); } catch (e) { note("Couldn't save a page: " + e.message); }
 }
 function key(u) { let h = 0; for (const ch of u) h = (h * 31 + ch.charCodeAt(0)) | 0; return "p" + (h >>> 0).toString(36) + u.length; }
 async function listCrawls() {
+  if (shelf) return onShelf("crawls", "readonly", s => s.getAll());
   if (!db) return Object.values(mem).map(x => x.meta).filter(Boolean);
   const s = await db.collection(base()).get();
   return s.docs.map(d => d.data()).filter(x => x && x.id);
 }
 async function loadPages(cid) {
+  if (shelf) return (await onShelf("pages", "readonly", s => s.index("cid").getAll(cid))).sort((a, b) => a.n - b.n);
   if (!db) return (mem[cid]?.pages || []).slice();
   const s = await db.collection(base() + "/lists/" + cid).get();
   return s.docs.map(d => d.data()).sort((a, b) => a.n - b.n);
 }
 async function deleteCrawl(cid) {
-  if (!db) { delete mem[cid]; saveLocal(); return; }
+  if (shelf) {
+    await onShelf("pages", "readwrite", s => { s.index("cid").openKeyCursor(cid).onsuccess = e => { const c = e.target.result; if (c) { s.delete(c.primaryKey); c.continue(); } }; });
+    return onShelf("crawls", "readwrite", s => { s.delete(cid); });
+  }
+  if (!db) { delete mem[cid]; return; }
   const s = await db.collection(base() + "/lists/" + cid).get();
   for (const d of s.docs) await db.doc(base() + "/lists/" + cid + "/" + d.id).delete();
   await db.doc(base() + "/" + cid).delete();
@@ -343,6 +375,8 @@ async function fetchJina(url, fresh) {
   const r = await withLimit(fetch("https://r.jina.ai/" + url, {headers: h}), STEP_LIMIT);
   let j = null; try { j = await r.json(); } catch {}
   if (!r.ok || !j || !j.data) return {ok: false, error: (j && (j.readableMessage || j.message)) || ("HTTP " + r.status)};
+  const code = +(/returned error (\d{3})/i.exec(j.data.warning || "") || [])[1]; // it reads the website's error page too, and says so here
+  if (code >= 400) return {ok: false, error: code === 404 || code === 410 ? "Page not found" : "HTTP " + code};
   return {ok: true, title: j.data.title || "", text: j.data.content || ""};
 }
 async function fetchPage(url, fresh) {
@@ -392,9 +426,18 @@ function wanted(c, u) {
   if (c.set.path && !new URL(u).pathname.startsWith(c.set.path)) return false;
   return true;
 }
+/* /about, /about/ and /about?utm_source=x are one page, so it's only visited once */
+function same(u) {
+  const x = new URL(u);
+  for (const k of [...x.searchParams.keys()]) if (/^(utm_\w+|fbclid|gclid|msclkid|mc_[ce]id)$/i.test(k)) x.searchParams.delete(k);
+  return hostOf(u) + x.pathname.replace(/\/(index\.html?)?$/i, "") + x.search;
+}
+/* a saved scrape, ready to carry on. Before v5 "seen" held whole addresses */
+const revive = c => ({...c, queue: [...c.queue], seen: c.seen.map(u => /^https?:/.test(u) ? same(u) : u)});
 function enqueue(c, u) {
-  if (!wanted(c, u) || c.seen.includes(u)) return;
-  c.seen.push(u);
+  if (!wanted(c, u)) return;
+  const k = same(u); if (c.seen.includes(k)) return;
+  c.seen.push(k);
   if (!robotsOk(c, u)) { c.robotsSkipped++; return; }
   c.queue.push(u);
 }
@@ -473,7 +516,7 @@ async function safeFetch(c, url) {
   c.loads++;
   try {
     const r = await fetchPage(url, c.set.fresh);
-    if (r.ok && r.text.length < 2500 && BLOCK_RX.test(r.text)) return await blocked(c, url, "The site showed a block page");
+    if (r.ok && r.text.length < 2500 && BLOCK_PAGE_RX.test(r.text)) return await blocked(c, url, "The site showed a block page");
     if (!r.ok && BLOCK_RX.test(r.error)) return await blocked(c, url, r.error);
     return r;
   } catch (e) {
@@ -485,6 +528,10 @@ async function safeFetch(c, url) {
 }
 
 async function blocked(c, url, why) {
+  /* Refused again after the wait? Then it's this page that's private, not Spidy that's blocked. Skip it and carry on.
+     If the site really is blocking, the next page is refused too and the count goes up */
+  if (c.setupDone && c.refused === url) { c.refused = ""; return {ok: false, error: "The site doesn't allow this page"}; }
+  c.refused = url;
   c.blocks++;
   if (c.blocks >= MAX_BLOCKS) {
     c.status = "stopped"; c.resumeAt = 0; await saveMeta(c);
@@ -492,8 +539,8 @@ async function blocked(c, url, why) {
     stopFlag = true; return "blocked";
   }
   c.slow = +(c.slow * 1.5).toFixed(2);
-  c.status = "waiting"; c.resumeAt = Date.now() + BLOCK_WAIT; c.queue.unshift(url);
-  if (c.seen.indexOf(url) < 0) c.seen.push(url);
+  c.status = "waiting"; c.resumeAt = Date.now() + BLOCK_WAIT;
+  if (c.setupDone) c.queue.unshift(url); // robots.txt and sitemaps are read again anyway, and aren't pages
   await saveMeta(c);
   scheduleResume(c);
   stopFlag = true;
@@ -532,7 +579,7 @@ async function run() {
       if (handled % c.set.bevery === 0) await politeWait(c.set.blen * 60000 * c.slow, "long break, back in");
       else await politeWait(pauseMs(c), "next page in");
     }
-    if (!stopFlag && !paused) { c.status = "finished"; await saveMeta(c); show("Finished. " + c.done + " pages saved."); }
+    if (!stopFlag && !paused) { c.status = "finished"; await saveMeta(c); show("Finished. " + c.done + (c.done === 1 ? " page" : " pages") + " saved."); }
     else if (paused) { c.status = "paused"; await saveMeta(c); show("Paused. Press Resume to carry on."); }
     else if (c.status === "running") { c.status = "stopped"; await saveMeta(c); show("Stopped."); }
   } finally { running = false; buttons(); stats(); refreshHistory(); }
@@ -604,7 +651,7 @@ $("hist").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   viewId = b.dataset.id; selUrl = null;
   if (crawl && crawl.id === viewId) pages = await loadPages(viewId); else pages = await loadPages(viewId);
-  if (!running) { const c = crawls.find(x => x.id === viewId); if (c && !(crawl && crawl.status === "waiting")) { crawl = {...c, queue: [...c.queue], seen: [...c.seen]}; stats(); show(c.status === "finished" ? "Finished. " + c.done + " pages saved." : "This scrape is " + c.status + "."); } }
+  if (!running) { const c = crawls.find(x => x.id === viewId); if (c && !(crawl && crawl.status === "waiting")) { crawl = revive(c); stats(); show(c.status === "finished" ? "Finished. " + c.done + (c.done === 1 ? " page" : " pages") + " saved." : "This scrape is " + c.status + "."); } }
   refreshHistory(); renderList(); renderReader();
 });
 
@@ -616,7 +663,7 @@ function asMd() {
 }
 function asCsv() {
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-  return ["url,title,words,status,saved"].concat(pages.map(p => [p.url, p.title, p.words, p.status, p.at].map(q).join(","))).join("\n");
+  return "\ufeff" + ["url,title,words,status,saved"].concat(pages.map(p => [p.url, p.title, p.words, p.status, p.at].map(q).join(","))).join("\n");
 }
 async function save(name, data) {
   if (!downloads) {
@@ -722,7 +769,7 @@ $("jobCsv").onclick = () => {
   const q = v => '"' + String(v).replace(/"/g, '""') + '"', by = new Map(jobPages.map(p => [p.url, p]));
   const rows = ["change,url,title,run"];
   for (const k of ["new", "changed", "gone"]) for (const u of jobChanges[k] || []) rows.push([k, u, (by.get(u) || {}).title || "", jobChanges.run_at].map(q).join(","));
-  save("spidy-" + jobSel + "-changes.csv", rows.join("\n"));
+  save("spidy-" + jobSel + "-changes.csv", "\ufeff" + rows.join("\n"));
 };
 /* schedule builder */
 function freqUi() { const f = $("sFreq").value; $("sDayBox").hidden = f !== "weekly"; $("sEveryBox").hidden = f !== "custom"; }
@@ -751,7 +798,8 @@ $("sCopy").onclick = async () => { try { await navigator.clipboard.writeText($("
 (async () => {
   stats(); buttons();
   if (standalone) {
-    note("Pages are read through r.jina.ai, a free reader service. Your scrapes are kept in this browser only.");
+    shelf = await openShelf(); if (shelf) await moveOldScrapes();
+    note("Pages are read through r.jina.ai, a free reader service. Your scrapes are kept in this browser only" + (shelf ? "." : ", and only until you close this page."));
   } else {
     [mcp, db, downloads] = await Promise.all([claude.use("mcp"), claude.use("db"), claude.use("downloads")]);
     const user = await claude.use("user");
@@ -764,7 +812,7 @@ $("sCopy").onclick = async () => { try { await navigator.clipboard.writeText($("
   await refreshHistory();
   const live = crawls.find(c => c.status === "waiting" || c.status === "running" || c.status === "paused");
   if (live) {
-    crawl = {...live, queue: [...live.queue], seen: [...live.seen]}; viewId = crawl.id;
+    crawl = revive(live); viewId = crawl.id;
     pages = await loadPages(crawl.id); renderList(); stats(); show("Picked up your " + crawl.host + " scrape.");
     if (crawl.status === "waiting" && crawl.resumeAt > Date.now()) scheduleResume(crawl);
     else { crawl.status = "paused"; show("Your " + crawl.host + " scrape was interrupted. Press Resume to carry on from page " + (crawl.done + 1) + "."); }
