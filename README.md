@@ -41,7 +41,9 @@ Everything below is for people who want to know how it works or change it.
 
 - Crawls one page at a time, with a random 6 to 12 second wait after each page and a 2 minute break every 50 pages
 - Follows robots.txt (switch on the main screen) and the sitemap
-- Stops on the first block, waits 30 minutes, then carries on 50% slower; stops for good after 4 blocks
+- Stops on the first block, waits 30 minutes, then carries on 50% slower; stops for good after 4 blocks. A page that's refused twice is treated as private and skipped
+- Visits each page once, even if the site links to it a few ways (`/about`, `/about/`, `/about?utm_source=...`)
+- Scrapes are kept in your browser (IndexedDB), so a refresh doesn't lose them
 - Download results as Markdown, JSON or CSV
 
 On GitHub Pages, pages are read through r.jina.ai (free, no key). Inside Claude, it uses the Parallel Search connector.

@@ -8,7 +8,8 @@ Same manners as the Spidy page:
 - one page at a time, a random 6 to 12 second wait after each page
 - a 2 minute break every 50 pages
 - follows robots.txt (unless the job turns it off) and its crawl delay
-- stops on the first block; the next run goes 50% slower; after 4 blocks the job stops for good
+- stops on the first block and keeps what it read; the next run goes 50% slower; after 4 blocks in a row the job stops for good
+- a page that's refused on two runs is treated as private and left alone, so it can't stop the rest
 """
 import argparse, datetime as dt, gzip, hashlib, html, json, os, random, re, sys, time
 import urllib.error, urllib.parse, urllib.request, urllib.robotparser
@@ -21,7 +22,8 @@ TZ = ZoneInfo("Australia/Brisbane")
 UA = "SpidyBot/1.0 (+https://ashley-pettit.github.io/spidy/)"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 SKIP_EXT = re.compile(r"\.(pdf|jpe?g|png|gif|webp|svg|zip|docx?|xlsx?|pptx?|mp4|mp3|wav|ico|css|js|xml|rss|json|csv|txt|ics|dmg|exe)$", re.I)
-BLOCK_RX = re.compile(r"access denied|content unavailable|been blocked|access from automated|too many requests|verify you are human|captcha|rate limit", re.I)
+# "Protected by reCAPTCHA" is on lots of ordinary contact pages, so a captcha only counts when the page is asking for one
+BLOCK_RX = re.compile(r"access denied|content unavailable|been blocked|access from automated|too many requests|verify (that )?you are (a )?human|(complete|solve) (the|a|this) captcha to|rate limit(ed| exceeded)", re.I)
 MAX_BLOCKS = 4
 MAX_TEXT = 150_000
 RUN_BUDGET = 5 * 3600  # stay well inside the 6 hour Actions limit
@@ -136,6 +138,13 @@ def host(u):
     return urllib.parse.urlsplit(u).netloc.lower().removeprefix("www.")
 
 
+def same(u):
+    """/about, /about/ and /about?utm_source=x are one page, so it's only visited once"""
+    p = urllib.parse.urlsplit(u)
+    q = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True) if not re.fullmatch(r"utm_\w+|fbclid|gclid|msclkid|mc_[ce]id", k, re.I)]
+    return host(u) + re.sub(r"/(index\.html?)?$", "", p.path, flags=re.I) + "?" + urllib.parse.urlencode(q)
+
+
 # ---------- one job ----------
 def due(job, st, today, force):
     if force:
@@ -158,6 +167,7 @@ def due(job, st, today, force):
 
 
 def crawl(job, st, deadline):
+    """Returns the pages read, plus the block that ended the run early if there was one."""
     start = norm(job["url"], job["url"])
     site = host(start)
     origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(start))
@@ -192,12 +202,15 @@ def crawl(job, st, deadline):
         return True
 
     seen, queue, robots_skipped = set(), [], 0
+    private = {u for u, n in st.get("refused", {}).items() if n >= 2}
 
     def add(u):
         nonlocal robots_skipped
-        if not wanted(u) or u in seen:
+        if not wanted(u) or same(u) in seen:
             return
-        seen.add(u)
+        seen.add(same(u))
+        if u in private:
+            return
         if rp and not rp.can_fetch(UA, u):
             robots_skipped += 1
             return
@@ -227,6 +240,8 @@ def crawl(job, st, deadline):
                 else:
                     add(norm(loc, sm))
 
+    # pages refused last time go last, so if they're refused again everything else has been read
+    queue.sort(key=lambda u: u in st.get("refused", {}))
     results, failed, gone, n = {}, 0, [], 0
     while queue and len(results) < max_pages and time.time() < deadline:
         u = queue.pop(0)
@@ -238,8 +253,8 @@ def crawl(job, st, deadline):
         n += 1
         try:
             code, ctype, body, final = fetch(u)
-        except Blocked:
-            raise
+        except Blocked as e:
+            return results, gone, failed, robots_skipped, (u, str(e))
         except Exception as e:
             print(f"  skip {u}: {e}")
             failed += 1
@@ -257,13 +272,13 @@ def crawl(job, st, deadline):
             pass
         text = p.text()
         if len(text) < 2500 and BLOCK_RX.search(text):
-            raise Blocked("The site showed a block page")
+            return results, gone, failed, robots_skipped, (u, "The site showed a block page")
         results[u] = {"title": html.unescape(p.title.strip()) or u, "text": text[:MAX_TEXT]}
         print(f"  {len(results):>4} {u}")
         if job.get("follow_links", True):
             for h in p.links:
                 add(norm(h, final or u))
-    return results, gone, failed, robots_skipped
+    return results, gone, failed, robots_skipped, None
 
 
 def run_job(job, state, deadline):
@@ -274,19 +289,25 @@ def run_job(job, state, deadline):
     stamp = now().isoformat(timespec="seconds")
     print(f"== {jid}: {job['url']} (slowness x{st.get('slow', 1)})")
     try:
-        results, gone_urls, failed, robots_skipped = crawl(job, st, deadline)
-    except Blocked as e:
+        results, gone_urls, failed, robots_skipped, block = crawl(job, st, deadline)
+    except Blocked as e:  # robots.txt or the sitemap
+        results, gone_urls, failed, robots_skipped, block = {}, [], 0, 0, ("", str(e))
+    if block:
+        url, why = block
+        if url:
+            st.setdefault("refused", {})[url] = st.get("refused", {}).get(url, 0) + 1
         st["blocks"] = st.get("blocks", 0) + 1
         st["slow"] = round(st.get("slow", 1) * 1.5, 2)
         st["last_run"] = stamp
         if st["blocks"] >= MAX_BLOCKS:
             st["status"] = "stopped"
-            st["message"] = f"Blocked {st['blocks']} times, so this job has stopped for good. Last block: {e}"
+            st["message"] = f"Blocked {st['blocks']} times in a row, so this job has stopped for good. Last block: {why}"
         else:
             st["status"] = "blocked"
-            st["message"] = f"The site declined a request ({e}). The next run goes 50% slower (block {st['blocks']} of {MAX_BLOCKS})."
+            st["message"] = f"The site declined a request ({why}). {len(results)} pages were read first. The next run goes 50% slower (block {st['blocks']} of {MAX_BLOCKS})."
         print("  " + st["message"])
-        return
+        if not results:
+            return
     new, changed, gone = [], [], []
     pages = dict(old)
     for u, r in results.items():
@@ -320,6 +341,8 @@ def run_job(job, state, deadline):
         for p in ordered:
             if not p.get("gone"):
                 f.write(f"---\n\n## {p['title']}\n\n{p['url']}\n\n{p['text']}\n\n")
+    if block:
+        return
     st.update(last_run=stamp, status="ok", blocks=0,
               message=("First run: " + str(len(results)) + " pages saved.") if first else
               f"{len(new)} new, {len(changed)} changed, {len(gone)} gone.")
@@ -356,7 +379,10 @@ def main():
                       "enabled": j.get("enabled", True), "last_run": st.get("last_run"), "status": st.get("status", "waiting for first run"),
                       "message": st.get("message", ""), "slow": st.get("slow", 1),
                       "counts": {k: len(ch.get(k, [])) for k in ("new", "changed", "gone")}, "pages_read": ch.get("pages_read", 0)})
-    save(os.path.join(DATA, "index.json"), {"updated": now().isoformat(timespec="seconds"), "jobs": index})
+    # only written when something's different, so a night with nothing due doesn't make a commit
+    path = os.path.join(DATA, "index.json")
+    if load(path, {}).get("jobs") != index:
+        save(path, {"updated": now().isoformat(timespec="seconds"), "jobs": index})
 
 
 if __name__ == "__main__":
